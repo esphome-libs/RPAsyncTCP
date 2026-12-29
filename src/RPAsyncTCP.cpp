@@ -7,6 +7,7 @@
 #include "RPAsyncTCP.h"
 #include "RPAsyncTCP_Debug.h"
 #include <lwip_wrap.h>
+#include <lwip/priv/tcp_priv.h>
 
 extern "C"
 {
@@ -1662,6 +1663,21 @@ void AsyncServer::begin()
 
   //tcp_setprio(_pcb, TCP_PRIO_MIN);
   tcp_setprio(_pcb, TCP_PRIO_NORMAL);
+
+  {
+    // arduino-pico builds lwIP with SO_REUSE 0, so a connection from an earlier listener still in TIME_WAIT
+    // makes tcp_bind() fail; tcp_abort() frees such a pcb without sending anything
+    LWIPMutex lock;
+    for (tcp_pcb* tw = tcp_tw_pcbs; tw != nullptr;)
+    {
+      tcp_pcb* next = tw->next;
+
+      if (tw->local_port == _port)
+        tcp_abort(tw);
+
+      tw = next;
+    }
+  }
 
   ip_addr_t local_addr;
   local_addr.addr = (uint32_t) _addr;
